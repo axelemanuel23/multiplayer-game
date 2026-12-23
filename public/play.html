@@ -39,12 +39,18 @@
       <div id="action" class="stack"></div>
       <div id="result" class="result"></div>
       <button id="rolecard" class="rolecard" aria-live="polite"></button>
+      <button id="open-reports">Ver mis informes</button>
       <p id="comp" class="mute"></p>
       <p id="vigias" class="mute"></p>
       <ul id="roster-game" class="roster"></ul>
     </section>
 
   </main>
+
+  <div id="reports" class="sheet" role="dialog" aria-modal="true" aria-label="Mis informes" hidden>
+    <div class="sheet-head"><h2>Mis informes</h2><button id="close-reports">Cerrar</button></div>
+    <div id="report-list" class="stack"></div>
+  </div>
 
   <script src="/common.js"></script>
   <script>
@@ -56,7 +62,7 @@
 
     let state = null, roleMsg = null, reports = [], myVote = null, intents = null, notice = '';
     let night = null, nightDone = false, nightSel = null, nightRevealed = false;
-    let view = 'root', socialTarget = null, lastName = '';
+    let view = 'root', socialTarget = null, pick = null;
 
     $('#code-in').value = urlCode;
 
@@ -69,15 +75,15 @@
         } else if (m.t === 'state') {
           state = m; Gnosia.syncClock(m); render();
         } else if (m.t === 'you:role') {
-          roleMsg = m; if (iconUrl(m.role)) new Image().src = iconUrl(m.role); renderRole(false); keepAwake();
+          roleMsg = m; renderRole(false); keepAwake();
         } else if (m.t === 'you:report') {
-          reports.push(m.report); renderAction(); renderRole(false);
+          reports.push(m.report); renderReports();
         } else if (m.t === 'you:reports') {
-          reports = m.reports; renderRole(false);
+          reports = m.reports; renderReports();
         } else if (m.t === 'vote:ack') {
           myVote = m.target; notice = ''; renderAction();
         } else if (m.t === 'night:prompt') {
-          night = m; nightDone = m.acted; nightSel = m.selected; nightRevealed = m.revealed; view = 'root'; renderAction();
+          if (!night || night.night !== m.night) pick = null; night = m; nightDone = m.acted; nightSel = m.selected; nightRevealed = m.revealed; view = 'root'; renderAction();
         } else if (m.t === 'night:ack') {
           notice = '';
           if (m.kind === 'reveal') { nightRevealed = true; view = 'root'; socialTarget = null; }
@@ -104,10 +110,10 @@
     function render() {
       if (!session || !state) return show('join');
       if (state.phase !== 'VOTE') myVote = null;
-      if (state.phase !== 'NIGHT') { night = null; nightDone = false; nightSel = null; nightRevealed = false; view = 'root'; socialTarget = null; }
+      if (state.phase !== 'NIGHT') { night = null; nightDone = false; nightSel = null; nightRevealed = false; view = 'root'; socialTarget = null; pick = null; }
       if (intents && ((intents.kind === 'attack' && state.phase !== 'NIGHT') || (intents.kind === 'vote' && state.phase !== 'VOTE'))) intents = null;
       if (state.phase === 'LOBBY') {
-        roleMsg = null; reports = [];
+        roleMsg = null; reports = []; $('#reports').hidden = true; renderReports();
         show('lobby');
         Gnosia.renderRoster($('#roster-lobby'), state.players, session.playerId);
       } else {
@@ -166,97 +172,87 @@
       }
       list.append(choice('No votar a nadie', myVote === 'skip', () => api.send({ t: 'player:vote', target: 'skip' })));
       box.append(list);
-      add('p', 'mute', 'Puedes cambiar tu voto hasta que termine el tiempo.');
+      const voted = myVote === 'skip' ? 'no votar a nadie' : (state.players.find((x) => x.id === myVote) || {}).name;
+      add('p', 'status' + (voted ? ' done' : ''), voted ? 'Tu voto: ' + voted : 'Todavía no votaste');
+      add('p', 'mute', 'Puedes cambiarlo hasta que termine el tiempo.');
       if (intents && intents.kind === 'vote') allyLines(add, me);
     }
 
+    // Misma disposición para todos los roles (lista, confirmar, estado), para que la pantalla no delate a nadie.
     function renderNight(box, add, me) {
       const go = (v) => () => { view = v; socialTarget = null; notice = ''; renderAction(); };
-      const back = () => btn('Volver', '', go('root'));
+      const choices = () => { const d = document.createElement('div'); d.className = 'choices'; box.append(d); return d; };
 
       if (view === 'root') {
-        add('h2', '', 'Es de noche');
-        add('p', 'mute', 'Elige qué hacer. Todo se resuelve al amanecer.');
-        const col = document.createElement('div'); col.className = 'stack';
-        col.append(btn('Acción propia' + (nightDone ? ' ✓' : ''), '', go('role')));
-        col.append(btn('Acción social' + (nightRevealed ? ' ✓' : ''), '', go('social')));
-        box.append(col);
-        return;
-      }
-
-      if (view === 'role') {
-        add('h2', '', (Gnosia.ui().pregunta_noche[night.role] || Gnosia.ui().pregunta_noche.crew));
-        if (night.role !== 'gnosia' && nightDone) {
-          const rep = reports.filter((x) => x.night === night.night && ['investigate', 'examine', 'protect'].includes(x.kind)).pop();
-          if (rep && rep.kind === 'protect') add('p', 'verdict', Gnosia.tpl(Gnosia.ui().proteger_confirmacion, { nombre: rep.name }));
-          else if (rep) add('p', 'verdict', Gnosia.describeReport(rep).replace(/^Noche \d+: /, ''));
-          else add('p', '', lastName ? Gnosia.tpl(Gnosia.ui().ronda_con_nombre, { nombre: lastName }) : Gnosia.ui().ronda_sin_nombre);
-          box.append(back());
-          return;
-        }
+        const gnosia = night.role === 'gnosia';
+        add('h2', '', Gnosia.ui().pregunta_noche[night.role] || Gnosia.ui().pregunta_noche.crew);
+        const chosen = night.targets.find((t) => t.id === nightSel);
         if (!night.targets.length) {
           add('p', 'mute', night.role === 'doctor' ? Gnosia.ui().sin_fallecidos : 'No hay nadie a quien elegir.');
-          box.append(back());
-          return;
+        } else if (nightDone && !gnosia) {
+          add('p', 'status done', 'Listo. Espera el amanecer.');
+          add('p', 'mute', 'Si hay un resultado, está en "Ver mis informes".');
+        } else {
+          const list = choices();
+          for (const t of night.targets) list.append(choice(t.name, (pick || nightSel) === t.id, () => { pick = t.id; renderAction(); }));
+          const target = night.targets.find((t) => t.id === pick);
+          const custom = (Gnosia.ui().confirmar_noche || {})[night.role];
+          const ok = btn(target ? Gnosia.tpl(custom || 'Confirmar: {nombre}', { nombre: target.name }) : 'Elige un nombre', 'primary', () => {
+            if (!gnosia) nightSel = pick;
+            api.send({ t: 'player:night', target: pick });
+            pick = null;
+          });
+          ok.disabled = !target || target.id === nightSel;
+          box.append(ok);
+          add('p', 'status' + (chosen ? ' done' : ''), chosen ? 'Elegiste a ' + chosen.name + '. Puedes cambiarlo.' : 'Todavía no confirmaste');
+          if (gnosia && intents && intents.kind === 'attack') allyLines(add, me);
         }
-        const list = document.createElement('div'); list.className = 'choices';
-        for (const t of night.targets) {
-          list.append(choice(t.name, nightSel === t.id, () => { lastName = t.name; api.send({ t: 'player:night', target: t.id }); }));
-        }
-        box.append(list);
-        if (night.role === 'gnosia') {
-          add('p', 'mute', 'Puedes cambiar tu elección hasta que termine la noche.');
-          if (intents && intents.kind === 'attack') allyLines(add, me);
-        }
-        box.append(back());
+        const social = btn(nightRevealed ? 'Ya contaste tu rol esta noche' : 'Contarle mi rol a alguien', '', go('social'));
+        social.disabled = nightRevealed;
+        box.append(social);
         return;
       }
 
-      // Acción social: revelar el rol a un jugador, en privado y al amanecer.
-      add('h2', '', 'Acción social: revelar mi rol');
-      add('p', 'mute', 'Se entrega en privado al amanecer. Lo que hagan después, en voz alta, es cosa de ustedes.');
-      if (nightRevealed) { add('p', '', 'Ya hiciste tu acción social esta noche.'); box.append(back()); return; }
-      const list = document.createElement('div'); list.className = 'choices';
+      add('h2', '', 'Contarle mi rol a alguien');
+      add('p', 'mute', 'Solo esa persona lo verá, al amanecer.');
       if (!socialTarget) {
-        add('p', '', '¿A quién se lo revelas?');
+        add('p', '', '¿A quién se lo cuentas?');
+        const list = choices();
         for (const t of night.revealTargets) list.append(choice(t.name, false, () => { socialTarget = t; renderAction(); }));
       } else {
-        add('p', '', 'Para ' + socialTarget.name + ':');
+        add('p', '', 'Qué le dices a ' + socialTarget.name + ':');
+        const list = choices();
         for (const c of night.claims) {
           list.append(choice(Gnosia.tpl(Gnosia.ui().soy, { rol: Gnosia.ROLE[c].name }), false, () => api.send({ t: 'player:reveal', target: socialTarget.id, claim: c })));
         }
       }
-      box.append(list);
-      box.append(back());
+      box.append(btn('Volver', '', go('root')));
     }
 
     // ---------- rol e informes (mantener presionado) ----------
     const card = $('#rolecard');
-    // Ícono del rol según el tema activo; si no existe, la tarjeta se ve sin imagen.
-    const iconUrl = (role) => state && state.theme ? '/roles/' + state.theme.id + '/' + role + '.svg' : null;
-    function roleIcon(role) {
-      const url = iconUrl(role);
-      if (!url) return null;
-      const img = new Image();
-      img.src = url; img.alt = ''; img.className = 'role-icon';
-      img.addEventListener('error', () => img.remove());
-      return img;
-    }
     function renderRole(shown) {
       card.classList.toggle('shown', shown);
       card.classList.toggle('gnosia', shown && !!roleMsg && roleMsg.role === 'gnosia');
       card.replaceChildren();
       const line = (cls, text) => { const p = document.createElement('p'); if (cls) p.className = cls; p.textContent = text; card.append(p); };
       if (!roleMsg) return line('mute', 'Esperando tu rol…');
-      if (!shown) return line('mute', 'Mantén presionado para ver tu rol' + (reports.length ? ' e informes (' + reports.length + ')' : ''));
+      if (!shown) return line('mute', 'Mantén presionado para ver tu rol');
       const r = Gnosia.ROLE[roleMsg.role];
-      const icon = roleIcon(roleMsg.role);
-      if (icon) card.append(icon);
       line('role-name', r.name);
       line('', roleMsg.story || r.hint);
       if (roleMsg.allies && roleMsg.allies.length) line('mute', 'Tus aliados: ' + roleMsg.allies.join(', '));
-      if (reports.length) { line('mute', 'Informes'); reports.forEach((x) => line('', Gnosia.describeReport(x))); }
     }
+    // Informes en panel propio: se abre con un toque y tiene scroll normal. El botón no muestra cantidad para no delatar el rol.
+    function renderReports() {
+      const items = reports.length ? [...reports].reverse().map((x) => Gnosia.describeReport(x)) : ['Todavía no tienes informes.'];
+      $('#report-list').replaceChildren(...items.map((t) => { const p = document.createElement('p'); p.className = 'report'; p.textContent = t; return p; }));
+    }
+    renderReports();
+    $('#open-reports').addEventListener('click', () => { $('#reports').hidden = false; $('#reports').scrollTop = 0; });
+    $('#close-reports').addEventListener('click', () => { $('#reports').hidden = true; });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) $('#reports').hidden = true; });
+
     const hold = (e) => { e.preventDefault(); renderRole(true); };
     const release = () => renderRole(false);
     card.addEventListener('pointerdown', hold);
