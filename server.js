@@ -670,6 +670,15 @@ const FILES = {
 const server = http.createServer((req, res) => {
   const { pathname } = new URL(req.url, 'http://localhost');
   if (pathname === '/') { res.writeHead(302, { Location: '/host' }); return res.end(); }
+  // Íconos de rol: /roles/<tema>/<rol>.svg (solo nombres simples, sin rutas relativas).
+  const icon = /^\/roles\/([a-z]+)\/([a-z]+)\.svg$/.exec(pathname);
+  if (icon) {
+    return fs.readFile(path.join(__dirname, 'public', 'roles', icon[1], icon[2] + '.svg'), (err, buf) => {
+      if (err) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('No encontrado'); }
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=86400' });
+      res.end(buf);
+    });
+  }
   const entry = FILES[pathname];
   if (!entry) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('No encontrado'); }
   fs.readFile(path.join(__dirname, 'public', entry[0]), (err, buf) => {
