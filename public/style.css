@@ -94,4 +94,10 @@ button.selected { background: var(--signal); border-color: var(--signal); color:
 
 @media (prefers-reduced-motion: reduce) { .conn { transition: none; } }
 
-.role-icon { width: 96px; height: 96px; align-self: flex-start; user-select: none; -webkit-user-drag: none; pointer-events: none; }
+/* ---- acciones e informes ---- */
+.status { font-weight: 700; color: var(--mute); }
+.status.done { color: var(--signal); }
+.sheet { position: fixed; inset: 0; z-index: 5; overflow-y: auto; overscroll-behavior: contain; background: var(--hull); padding: 0 20px 32px; }
+.sheet > * { max-width: 440px; margin-inline: auto; }
+.sheet-head { position: sticky; top: 0; display: flex; justify-content: space-between; align-items: center; padding: 16px 0; background: var(--hull); }
+.report { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
