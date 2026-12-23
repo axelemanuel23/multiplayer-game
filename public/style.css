@@ -93,3 +93,5 @@ button.selected { background: var(--signal); border-color: var(--signal); color:
 .host .pausebar { font-size: 1.6rem; }
 
 @media (prefers-reduced-motion: reduce) { .conn { transition: none; } }
+
+.role-icon { width: 96px; height: 96px; align-self: flex-start; user-select: none; -webkit-user-drag: none; pointer-events: none; }
