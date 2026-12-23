@@ -75,7 +75,7 @@
         } else if (m.t === 'state') {
           state = m; Gnosia.syncClock(m); render();
         } else if (m.t === 'you:role') {
-          roleMsg = m; renderRole(false); keepAwake();
+          roleMsg = m; if (iconUrl(m.role)) new Image().src = iconUrl(m.role); renderRole(false); keepAwake();
         } else if (m.t === 'you:report') {
           reports.push(m.report); renderReports();
         } else if (m.t === 'you:reports') {
@@ -231,6 +231,16 @@
 
     // ---------- rol e informes (mantener presionado) ----------
     const card = $('#rolecard');
+    // Ícono del rol según el tema activo; si no existe, la tarjeta se ve sin imagen.
+    const iconUrl = (role) => state && state.theme ? '/roles/' + state.theme.id + '/' + role + '.svg' : null;
+    function roleIcon(role) {
+      const url = iconUrl(role);
+      if (!url) return null;
+      const img = new Image();
+      img.src = url; img.alt = ''; img.className = 'role-icon';
+      img.addEventListener('error', () => img.remove());
+      return img;
+    }
     function renderRole(shown) {
       card.classList.toggle('shown', shown);
       card.classList.toggle('gnosia', shown && !!roleMsg && roleMsg.role === 'gnosia');
@@ -239,6 +249,8 @@
       if (!roleMsg) return line('mute', 'Esperando tu rol…');
       if (!shown) return line('mute', 'Mantén presionado para ver tu rol');
       const r = Gnosia.ROLE[roleMsg.role];
+      const icon = roleIcon(roleMsg.role);
+      if (icon) card.append(icon);
       line('role-name', r.name);
       line('', roleMsg.story || r.hint);
       if (roleMsg.allies && roleMsg.allies.length) line('mute', 'Tus aliados: ' + roleMsg.allies.join(', '));
